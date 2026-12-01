@@ -374,6 +374,16 @@ String exportText(
 String buildExportBaseName({DateTime? now, DateTime? fileDate}) =>
     'clips-${formatDate(fileDate ?? now ?? DateTime.now())}';
 
+/// 多日期导出时的文件名前缀：
+/// 只选一天 → `clips-2026-11-26`；选了多天 → `clips-2026-11-20_2026-11-26`（从早到晚）。
+/// key 是 YYYY-MM-DD，字典序即时间序，所以直接排序取首尾就够。
+String buildExportBaseNameForKeys(Iterable<String> keys) {
+  final sorted = keys.where((key) => key.trim().isNotEmpty).toList()..sort();
+  if (sorted.isEmpty) return buildExportBaseName();
+  if (sorted.length == 1) return 'clips-${sorted.first}';
+  return 'clips-${sorted.first}_${sorted.last}';
+}
+
 String buildExportFileName(String format, {DateTime? now, DateTime? fileDate}) =>
     '${buildExportBaseName(now: now, fileDate: fileDate)}.${format == 'md' ? 'md' : 'txt'}';
 
@@ -411,16 +421,21 @@ ExportPlan planExport(
   bool hasImages = false,
   DateTime? now,
   DateTime? fileDate,
+  String? baseName,
 }) {
   final content = format == 'md'
       ? exportMarkdown(clips, groupByTime: groupByTime, includeImages: includeImages, now: now)
       : exportText(clips, groupByTime: groupByTime, includeImages: includeImages, now: now);
-  final textFileName = buildExportFileName(format, now: now, fileDate: fileDate);
+  // 多日期导出时由调用方给出范围名，单日仍按 fileDate 生成
+  final base = (baseName == null || baseName.trim().isEmpty)
+      ? buildExportBaseName(now: now, fileDate: fileDate)
+      : baseName.trim();
+  final textFileName = '$base.${format == 'md' ? 'md' : 'txt'}';
 
   // 勾了「包含图片」且确实有图片文件，才值得打成包
   if (includeImages && hasImages) {
     return ExportPlan(
-      fileName: buildExportZipFileName(now: now, fileDate: fileDate),
+      fileName: '$base.zip',
       textFileName: textFileName,
       mime: 'application/zip',
       content: content,

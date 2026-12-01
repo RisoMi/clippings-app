@@ -1,4 +1,4 @@
-/// 06 批量导出：按日期单选 + 当天内容可勾选（单选/全选）、md/txt、图片打包、文件预览。
+/// 06 批量导出：日期多选 + 内容勾选（单选/全选）、md/txt、图片打包、文件预览、悬浮导出。
 library;
 
 import 'dart:convert';
@@ -23,37 +23,40 @@ class ExportPage extends StatefulWidget {
 }
 
 class _ExportPageState extends State<ExportPage> {
-  /// 当前选中的日期 key（YYYY-MM-DD）
-  String? _selectedKey;
+  /// 选中的日期 key（YYYY-MM-DD），支持多选
+  final Set<String> _selectedKeys = <String>{};
 
-  /// 勾选集合对应的日期。日期一变就把勾选重置为「全选当天」，
-  /// 这样从上一个需求延续下来的「选日期＝导出那天全部」依然成立，同时允许再逐条取消。
-  String? _pickedForKey;
+  /// 勾选的内容 id。跨日期汇总，只保留仍属于选中日期的那些
   final Set<String> _pickedIds = <String>{};
 
   bool _initialized = false;
   bool _busy = false;
 
+  /// 第一次进页面默认选今天（今天没数据就退到最近有数据的一天）；
+  /// 之后只做两件事：清掉已被删空的日期、清掉失效的勾选。
   void _syncSelection(List<ExportDateGroup> groups) {
     if (!_initialized) {
       _initialized = true;
-      _selectedKey = defaultExportDateKey(groups);
-    } else if (_selectedKey != null && !groups.any((g) => g.key == _selectedKey)) {
-      // 选中的日期被删空后自动回退，避免停在无效日期上
-      _selectedKey = defaultExportDateKey(groups);
+      final key = defaultExportDateKey(groups);
+      if (key != null) {
+        _selectedKeys.add(key);
+        final group = _group(groups, key);
+        if (group != null) _pickedIds.addAll(group.clips.map((clip) => clip.id));
+      }
+      return;
     }
 
-    final group = _group(groups, _selectedKey);
-    if (_selectedKey != _pickedForKey) {
-      _pickedForKey = _selectedKey;
-      _pickedIds
-        ..clear()
-        ..addAll(group?.clips.map((clip) => clip.id) ?? const <String>[]);
-    } else if (group != null) {
-      // 内容被删掉时顺手清掉失效的勾选，免得计数与实际导出不一致
-      final valid = group.clips.map((clip) => clip.id).toSet();
-      _pickedIds.removeWhere((id) => !valid.contains(id));
+    final validKeys = groups.map((group) => group.key).toSet();
+    // 只清理被删空的日期。用户主动取消到一天不剩时保持空状态，
+    // 否则「先取消今天、再选别的日期」会被自动回退打断。
+    _selectedKeys.removeWhere((key) => !validKeys.contains(key));
+
+    final validIds = <String>{};
+    for (final group in groups) {
+      if (!_selectedKeys.contains(group.key)) continue;
+      validIds.addAll(group.clips.map((clip) => clip.id));
     }
+    _pickedIds.removeWhere((id) => !validIds.contains(id));
   }
 
   ExportDateGroup? _group(List<ExportDateGroup> groups, String? key) {
@@ -64,16 +67,59 @@ class _ExportPageState extends State<ExportPage> {
     return null;
   }
 
-  ExportDateGroup? get _selectedGroup => _group(groupByExportDate(ClipStore.instance.clips), _selectedKey);
-
-  /// 真正要导出的内容：当前日期里被勾选的那些
-  List<Clip> get _selectedClips {
-    final group = _selectedGroup;
-    if (group == null) return const <Clip>[];
-    return group.clips.where((clip) => _pickedIds.contains(clip.id)).toList();
+  /// 选中的日期分组，保持「新 → 旧」的顺序
+  List<ExportDateGroup> get _selectedGroups {
+    final groups = groupByExportDate(ClipStore.instance.clips);
+    return groups.where((group) => _selectedKeys.contains(group.key)).toList();
   }
 
-  /// 当前选中的内容里，真实存在于磁盘的图片（文件名 → 文件）
+  /// 真正要导出的内容：所有选中日期里被勾选的条目
+  List<Clip> get _selectedClips {
+    final result = <Clip>[];
+    for (final group in _selectedGroups) {
+      result.addAll(group.clips.where((clip) => _pickedIds.contains(clip.id)));
+    }
+    return result;
+  }
+
+  /// 点日期：选中/取消。选中时默认把当天全部加入，取消时把当天全部移出，
+  /// 这样「选日期＝导出那天全部」仍然成立，同时可以再逐条取消。
+  void _toggleDate(ExportDateGroup group) {
+    setState(() {
+      if (_selectedKeys.contains(group.key)) {
+        _selectedKeys.remove(group.key);
+        _pickedIds.removeAll(group.clips.map((clip) => clip.id));
+      } else {
+        _selectedKeys.add(group.key);
+        _pickedIds.addAll(group.clips.map((clip) => clip.id));
+      }
+    });
+  }
+
+  void _toggleClip(Clip clip) {
+    setState(() {
+      if (_pickedIds.contains(clip.id)) {
+        _pickedIds.remove(clip.id);
+      } else {
+        _pickedIds.add(clip.id);
+      }
+    });
+  }
+
+  bool _allPicked(ExportDateGroup group) =>
+      group.clips.isNotEmpty && group.clips.every((clip) => _pickedIds.contains(clip.id));
+
+  void _toggleGroupAll(ExportDateGroup group) {
+    setState(() {
+      if (_allPicked(group)) {
+        _pickedIds.removeAll(group.clips.map((clip) => clip.id));
+      } else {
+        _pickedIds.addAll(group.clips.map((clip) => clip.id));
+      }
+    });
+  }
+
+  /// 当前选中内容里，真实存在于磁盘的图片（文件名 → 文件）
   Future<Map<String, File>> _collectImages(List<Clip> clips) async {
     final store = ClipStore.instance;
     final result = <String, File>{};
@@ -86,28 +132,29 @@ class _ExportPageState extends State<ExportPage> {
     return result;
   }
 
-  ExportPlan _plan({required DateTime fileDate}) {
+  String get _baseName => buildExportBaseNameForKeys(_selectedKeys);
+
+  ExportPlan _plan() {
     final store = ClipStore.instance;
     return planExport(
       _selectedClips,
       format: store.exportFormat,
       groupByTime: store.exportGroup,
       includeImages: store.exportImages,
-      fileDate: fileDate,
+      baseName: _baseName,
     );
   }
 
-  String _preview({required DateTime fileDate}) {
+  String _preview() {
     final clips = _selectedClips;
     if (clips.isEmpty) return '还没有勾选内容。';
-    final lines = _plan(fileDate: fileDate).content.split('\n');
+    final lines = _plan().content.split('\n');
     final head = lines.take(14).join('\n');
     return lines.length > 14 ? '$head\n…' : head;
   }
 
   Future<void> _export() async {
-    final key = _selectedKey;
-    if (key == null) return;
+    if (_selectedKeys.isEmpty) return;
     final clips = _selectedClips;
     if (clips.isEmpty) return;
     setState(() => _busy = true);
@@ -118,9 +165,8 @@ class _ExportPageState extends State<ExportPage> {
 
       final images = store.exportImages ? await _collectImages(clips) : <String, File>{};
       final now = DateTime.now();
-      final fileDate = DateTime.parse(key);
       // hasImages 用「真实存在的图片」判断，避免勾了开关但图已丢失时产出空包
-      // fileDate 只影响文件名；正文里的「今天/昨天」仍按真实当前时间分组
+      // baseName 只影响文件名；正文里的「今天/昨天」仍按真实当前时间分组
       final plan = planExport(
         clips,
         format: store.exportFormat,
@@ -128,7 +174,7 @@ class _ExportPageState extends State<ExportPage> {
         includeImages: store.exportImages,
         hasImages: images.isNotEmpty,
         now: now,
-        fileDate: fileDate,
+        baseName: _baseName,
       );
 
       final file = File('${dir.path}/${plan.fileName}');
@@ -189,143 +235,161 @@ class _ExportPageState extends State<ExportPage> {
         builder: (context, _) {
           final groups = groupByExportDate(store.clips);
           _syncSelection(groups);
-          final selected = _selectedGroup;
-          final selectedCount = _selectedClips.length;
-          final fileDate = selected != null ? DateTime.parse(selected.key) : DateTime.now();
-          final allPicked = selected != null &&
-              selected.clips.isNotEmpty &&
-              selected.clips.every((clip) => _pickedIds.contains(clip.id));
+
+          final selectedGroups = groups.where((group) => _selectedKeys.contains(group.key)).toList();
+          final selectedCount = <Clip>[
+            for (final group in selectedGroups) ...group.clips.where((clip) => _pickedIds.contains(clip.id)),
+          ].length;
+          final selectedLabel = selectedCount == 0
+              ? '还没有勾选内容'
+              : '$selectedCount 条 · ${selectedGroups.length} 天';
 
           return SafeArea(
             bottom: false,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 120),
+            child: Stack(
               children: [
-                const PageHeader(eyebrow: '批量导出', title: '导出内容'),
-                const SizedBox(height: 4),
-                Text(
-                  '先选日期，再勾选当天要导出的内容。',
-                  style: TextStyle(fontSize: 12, color: c.sub),
-                ),
-                const SizedBox(height: 14),
-                SectionHeader(title: '选择日期', trailing: groups.isEmpty ? null : '共 ${groups.length} 天'),
-                if (groups.isEmpty)
-                  const EmptyView(
-                    icon: Icons.ios_share_rounded,
-                    title: '还没有内容可导出',
-                    description: '先存几条收藏，再回来打包成 Markdown 或纯文本。',
-                  )
-                else
-                  for (final group in groups)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _DateRow(
-                        label: group.label,
-                        date: group.key,
-                        count: group.count,
-                        active: group.key == _selectedKey,
-                        onTap: () => setState(() => _selectedKey = group.key),
-                      ),
-                    ),
-                if (selected != null) ...[
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${selected.label} · 已选 $selectedCount / ${selected.count} 条',
-                          style: TextStyle(fontSize: 11, color: c.weak),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          if (allPicked) {
-                            _pickedIds.clear();
-                          } else {
-                            _pickedIds.addAll(selected.clips.map((clip) => clip.id));
-                          }
-                        }),
-                        child: Text(allPicked ? '取消全选' : '全选', style: const TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  for (final clip in selected.clips)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: ClipCard(
-                        clip: clip,
-                        selectable: true,
-                        selected: _pickedIds.contains(clip.id),
-                        onTap: () => setState(() {
-                          if (_pickedIds.contains(clip.id)) {
-                            _pickedIds.remove(clip.id);
-                          } else {
-                            _pickedIds.add(clip.id);
-                          }
-                        }),
-                      ),
-                    ),
-                ],
-                const SectionHeader(title: '导出格式'),
-                Row(
+                ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 220),
                   children: [
-                    Expanded(
-                      child: _FormatCard(
-                        title: 'Markdown .md',
-                        subtitle: '含标题、标签、原文链接',
-                        active: store.exportFormat == 'md',
-                        onTap: () => store.setExportOptions(format: 'md'),
+                    const PageHeader(eyebrow: '批量导出', title: '导出内容'),
+                    const SizedBox(height: 4),
+                    Text(
+                      '日期可多选；选中日期默认全选当天内容，也能逐条取消。',
+                      style: TextStyle(fontSize: 12, height: 1.6, color: c.sub),
+                    ),
+                    const SizedBox(height: 14),
+                    SectionHeader(
+                      title: '选择日期',
+                      trailing: groups.isEmpty
+                          ? null
+                          : '已选 ${_selectedKeys.length} 天 / 共 ${groups.length} 天',
+                    ),
+                    if (groups.isEmpty)
+                      const EmptyView(
+                        icon: Icons.ios_share_rounded,
+                        title: '还没有内容可导出',
+                        description: '先存几条收藏，再回来打包成 Markdown 或纯文本。',
+                      )
+                    else
+                      for (final group in groups)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _DateRow(
+                            label: group.label,
+                            date: group.key,
+                            count: group.count,
+                            active: _selectedKeys.contains(group.key),
+                            onTap: () => _toggleDate(group),
+                          ),
+                        ),
+                    if (selectedGroups.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      const SectionHeader(title: '导出内容'),
+                      for (final group in selectedGroups) ...[
+                        _GroupHeader(
+                          group: group,
+                          pickedCount: group.clips.where((clip) => _pickedIds.contains(clip.id)).length,
+                          allPicked: _allPicked(group),
+                          onToggleAll: () => _toggleGroupAll(group),
+                        ),
+                        for (final clip in group.clips)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ClipCard(
+                              clip: clip,
+                              selectable: true,
+                              selected: _pickedIds.contains(clip.id),
+                              onTap: () => _toggleClip(clip),
+                            ),
+                          ),
+                      ],
+                    ],
+                    const SectionHeader(title: '导出格式'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _FormatCard(
+                            title: 'Markdown .md',
+                            subtitle: '含标题、标签、原文链接',
+                            active: store.exportFormat == 'md',
+                            onTap: () => store.setExportOptions(format: 'md'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _FormatCard(
+                            title: '纯文本 .txt',
+                            subtitle: '仅正文，体积最小',
+                            active: store.exportFormat == 'txt',
+                            onTap: () => store.setExportOptions(format: 'txt'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _SwitchRow(
+                      label: '包含图片（自动打包成 zip）',
+                      value: store.exportImages,
+                      onChanged: (v) => store.setExportOptions(images: v),
+                    ),
+                    _SwitchRow(
+                      label: '按收藏时间分组',
+                      value: store.exportGroup,
+                      onChanged: (v) => store.setExportOptions(group: v),
+                    ),
+                    const SectionHeader(title: '文件预览', trailing: '前 14 行'),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: c.soft,
+                        borderRadius: BorderRadius.circular(AppRadii.row),
+                      ),
+                      child: Text(
+                        _preview(),
+                        style: TextStyle(fontSize: 11, height: 1.7, color: c.ink, fontFamily: 'monospace'),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _FormatCard(
-                        title: '纯文本 .txt',
-                        subtitle: '仅正文，体积最小',
-                        active: store.exportFormat == 'txt',
-                        onTap: () => store.setExportOptions(format: 'txt'),
-                      ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '无图片导出 .md / .txt；勾选内容含图片时导出 .zip，解压后正文可直接看到配图。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: c.weak),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                _SwitchRow(
-                  label: '包含图片（自动打包成 zip）',
-                  value: store.exportImages,
-                  onChanged: (v) => store.setExportOptions(images: v),
-                ),
-                _SwitchRow(
-                  label: '按收藏时间分组',
-                  value: store.exportGroup,
-                  onChanged: (v) => store.setExportOptions(group: v),
-                ),
-                const SectionHeader(title: '文件预览', trailing: '前 14 行'),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: c.soft, borderRadius: BorderRadius.circular(AppRadii.row)),
-                  child: Text(
-                    _preview(fileDate: fileDate),
-                    style: TextStyle(fontSize: 11, height: 1.7, color: c.ink, fontFamily: 'monospace'),
+                if (_selectedKeys.isNotEmpty)
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    bottom: 96,
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.accent,
+                          foregroundColor: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF151917)
+                              : Colors.white,
+                          elevation: 8,
+                          shadowColor: Colors.black.withValues(alpha: 0.28),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: (_busy || selectedCount == 0) ? null : _export,
+                        icon: _busy
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.ios_share_rounded, size: 18),
+                        label: Text(
+                          _busy
+                              ? '正在生成…'
+                              : (selectedCount == 0 ? '先勾选要导出的内容' : '导出 $selectedLabel'),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: (_busy || selectedCount == 0) ? null : _export,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('生成文件并分享'),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '无图片导出 .md / .txt；勾选内容含图片时导出 .zip，解压后正文可直接看到配图。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: c.weak),
-                ),
               ],
             ),
           );
@@ -408,6 +472,43 @@ class _DateRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 单个日期分组的标题行：日期 + 已选/总数 + 全选
+class _GroupHeader extends StatelessWidget {
+  final ExportDateGroup group;
+  final int pickedCount;
+  final bool allPicked;
+  final VoidCallback onToggleAll;
+
+  const _GroupHeader({
+    required this.group,
+    required this.pickedCount,
+    required this.allPicked,
+    required this.onToggleAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${group.label} · 已选 $pickedCount / ${group.count} 条',
+              style: TextStyle(fontSize: 11, color: c.weak),
+            ),
+          ),
+          TextButton(
+            onPressed: onToggleAll,
+            child: Text(allPicked ? '取消全选' : '全选', style: const TextStyle(fontSize: 12)),
+          ),
+        ],
       ),
     );
   }

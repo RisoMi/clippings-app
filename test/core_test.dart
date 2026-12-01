@@ -517,4 +517,60 @@ void main() {
       expect(edited.url, 'https://sspai.com/a');
     });
   });
+
+  group('多日期导出', () {
+    Clip clipAt(DateTime time) => Clip(
+          id: 'multi-${time.month}-${time.day}',
+          type: ClipType.text,
+          title: '一条 ${time.day} 号的内容',
+          summary: '正文',
+          source: '剪贴板 · 文本',
+          url: '',
+          domain: '',
+          tags: const [],
+          createdAt: time,
+        );
+
+    final clips = [
+      clipAt(DateTime(2026, 11, 20, 9)),
+      clipAt(DateTime(2026, 11, 26, 10)),
+    ];
+
+    test('只选一天时文件名只带这个日期', () {
+      expect(buildExportBaseNameForKeys(['2026-11-26']), 'clips-2026-11-26');
+    });
+
+    test('选多天时文件名用最早到最晚，顺序无关', () {
+      expect(
+        buildExportBaseNameForKeys(['2026-11-26', '2026-11-20', '2026-11-23']),
+        'clips-2026-11-20_2026-11-26',
+      );
+    });
+
+    test('没有选中日期时退回当天', () {
+      expect(buildExportBaseNameForKeys(const []), startsWith('clips-'));
+    });
+
+    test('baseName 覆盖默认文件名，zip 内正文名也跟着走', () {
+      const range = 'clips-2026-11-20_2026-11-26';
+      final md = planExport(clips, format: 'md', baseName: range);
+      expect(md.fileName, '$range.md');
+
+      final zip = planExport(
+        clips,
+        format: 'md',
+        baseName: range,
+        includeImages: true,
+        hasImages: true,
+      );
+      expect(zip.fileName, '$range.zip');
+      expect(zip.textFileName, '$range.md');
+    });
+
+    test('多选日期的内容会一起进正文，并保留各自日期分组', () {
+      final content = exportMarkdown(clips, groupByTime: true, now: DateTime(2026, 11, 26, 12));
+      expect(content, contains('2026-11-20'));
+      expect(content, contains('今天'));
+    });
+  });
 }
