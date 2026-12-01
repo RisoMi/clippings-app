@@ -47,6 +47,9 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
+# 工作区内部状态（记忆、会话数据），不进仓库
+.workbuddy/
+
 # Android 本机配置与缓存（local.properties 含本机 SDK 路径，禁止入库）
 **/android/local.properties
 **/android/.gradle/
