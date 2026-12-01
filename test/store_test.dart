@@ -229,4 +229,56 @@ void main() {
     expect(store.clips.first.tags, ['新标签']);
     expect(store.clips.first.createdAt, DateTime(2026, 11, 20, 9));
   });
+
+  test('备份只保留最近 3 份，旧备份会被清掉', () async {
+    final store = ClipStore.instance;
+    await store.init();
+    await store.clearAll();
+
+    final dir = Directory('${tempDir.path}/backups');
+    await dir.create(recursive: true);
+    for (var i = 0; i < 5; i++) {
+      final file = File('${dir.path}/backup-2026-11-2$i.zip');
+      await file.writeAsBytes([1, 2, 3]);
+      await file.setLastModified(DateTime(2026, 11, 20 + i));
+    }
+
+    await store.pruneBackups();
+
+    final names = dir
+        .listSync()
+        .whereType<File>()
+        .map((file) => file.path.split(Platform.pathSeparator).last)
+        .toList()
+      ..sort();
+    expect(names.length, 3);
+    expect(names, contains('backup-2026-11-24.zip'), reason: '最新一份必须保留');
+    expect(names, isNot(contains('backup-2026-11-20.zip')), reason: '最旧的应被清掉');
+  });
+
+  test('导出目录只保留最近 5 份', () async {
+    final store = ClipStore.instance;
+    await store.init();
+    await store.clearAll();
+
+    final dir = Directory('${tempDir.path}/exports');
+    await dir.create(recursive: true);
+    for (var i = 0; i < 7; i++) {
+      final file = File('${dir.path}/clips-2026-11-2$i.md');
+      await file.writeAsString('x');
+      await file.setLastModified(DateTime(2026, 11, 20 + i));
+    }
+
+    await store.pruneExports();
+
+    final names = dir
+        .listSync()
+        .whereType<File>()
+        .map((file) => file.path.split(Platform.pathSeparator).last)
+        .toList()
+      ..sort();
+    expect(names.length, 5);
+    expect(names, contains('clips-2026-11-26.md'));
+    expect(names, isNot(contains('clips-2026-11-20.md')));
+  });
 }

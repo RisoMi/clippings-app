@@ -95,17 +95,26 @@ jobs:
             echo "name=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 构建 Release APK
-        # 打 tag 时 versionName 取 tag 号（v1.1.0 → 1.1.0），保证包内版本与 Release 一致；
-        # versionCode 一律用流水号，保证后续装机可以覆盖升级
+      - name: 构建 Release APK（按 ABI 拆分）
+        # 之前是 universal 包：三套 CPU 架构各带一份完整 Flutter 引擎，49MB。
+        # 其中 x86_64 只有模拟器会用，真机永远用不到，纯属白给 18MB。
+        # 现在只打真机需要的两个架构，并各自成包：
+        #   arm64-v8a   ≈ 17MB（2018 年后绝大多数手机）
+        #   armeabi-v7a ≈ 14MB（32 位老机型）
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
+          set -euo pipefail
           if [ -n "$VERSION_NAME" ]; then
-            flutter build apk --release --build-name="$VERSION_NAME" --build-number=${GITHUB_RUN_NUMBER}
+            flutter build apk --release --split-per-abi \
+              --target-platform android-arm,android-arm64 \
+              --build-name="$VERSION_NAME" --build-number=${GITHUB_RUN_NUMBER}
           else
-            flutter build apk --release --build-number=${GITHUB_RUN_NUMBER}
+            flutter build apk --release --split-per-abi \
+              --target-platform android-arm,android-arm64 \
+              --build-number=${GITHUB_RUN_NUMBER}
           fi
+          ls -lh build/app/outputs/flutter-apk/*.apk
 
       - name: 重命名为可读文件名
         id: apk
@@ -113,24 +122,30 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
-          SRC=build/app/outputs/flutter-apk/app-release.apk
+          ARM64_SRC=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          ARM7_SRC=build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
           # 打 tag 时用版本号命名，同一 tag 重跑就能覆盖同一个附件
           if [ -n "$VERSION_NAME" ]; then
-            NAME="clippings-app-${VERSION_NAME}.apk"
+            ARM64="clippings-app-${VERSION_NAME}-arm64-v8a.apk"
+            ARM7="clippings-app-${VERSION_NAME}-armeabi-v7a.apk"
           else
-            NAME="clippings-app-${GITHUB_RUN_NUMBER}.apk"
+            ARM64="clippings-app-${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
+            ARM7="clippings-app-${GITHUB_RUN_NUMBER}-armeabi-v7a.apk"
           fi
-          cp "$SRC" "$NAME"
-          ls -lh "$SRC" "$NAME"
-          echo "path=$NAME" >> "$GITHUB_OUTPUT"
-          echo "size=$(du -h "$SRC" | cut -f1)" >> "$GITHUB_OUTPUT"
+          cp "$ARM64_SRC" "$ARM64"
+          cp "$ARM7_SRC" "$ARM7"
+          ls -lh "$ARM64" "$ARM7"
+          echo "arm64=$ARM64" >> "$GITHUB_OUTPUT"
+          echo "arm7=$ARM7" >> "$GITHUB_OUTPUT"
+          echo "arm64_size=$(du -h "$ARM64" | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "arm7_size=$(du -h "$ARM7" | cut -f1)" >> "$GITHUB_OUTPUT"
 
       # 这一步是本项目的关键断言：确认「分享接收」真的被打进了成品，
       # 而不只是代码里写了。Manifest 缺项时这里会直接失败。
       - name: 校验 APK 内的分享入口
         run: |
           set -uo pipefail
-          APK=build/app/outputs/flutter-apk/app-release.apk
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
           if [ -z "$AAPT2" ]; then
             echo "::warning::未找到 aapt2，跳过 Manifest 校验"
@@ -162,26 +177,32 @@ jobs:
       - name: 校验 APK 签名指纹
         run: |
           set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-release.apk
           APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then
             echo "::warning::未找到 apksigner，跳过签名校验"
             exit 0
           fi
-          DIGEST=$("$APKSIGNER" verify --print-certs "$APK" | grep 'SHA-256 digest' | head -1 | awk '{print $NF}')
           EXPECT="0425e62ac3beba7cddb3558a0b471664b82529c03760a6f085ec7089058d5a5a"
-          echo "签名 SHA-256: $DIGEST"
-          if [ "$DIGEST" != "$EXPECT" ]; then
-            echo "❌ 签名不是仓库固定密钥，会导致用户无法覆盖升级"
-            exit 1
-          fi
-          echo "✅ 签名与仓库固定密钥一致"
+          for APK in \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          do
+            DIGEST=$("$APKSIGNER" verify --print-certs "$APK" | grep 'SHA-256 digest' | head -1 | awk '{print $NF}')
+            echo "$APK 签名 SHA-256: $DIGEST"
+            if [ "$DIGEST" != "$EXPECT" ]; then
+              echo "❌ 签名不是仓库固定密钥，会导致用户无法覆盖升级"
+              exit 1
+            fi
+          done
+          echo "✅ 两个包的签名都与仓库固定密钥一致"
 
       - name: 上传 APK 产物
         uses: actions/upload-artifact@v4
         with:
           name: clippings-app-apk-${{ github.run_number }}
-          path: ${{ steps.apk.outputs.path }}
+          path: |
+            ${{ steps.apk.outputs.arm64 }}
+            ${{ steps.apk.outputs.arm7 }}
           if-no-files-found: error
           retention-days: 90
 
@@ -191,25 +212,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          ARM64: ${{ steps.apk.outputs.arm64 }}
+          ARM7: ${{ steps.apk.outputs.arm7 }}
         run: |
           set -euo pipefail
-          ASSET="clippings-app-${VERSION_NAME}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # 同一 tag 重跑：先清掉历史遗留的其它 apk，保证 Release 上只挂一个包
+            # 同一 tag 重跑：先清掉不属于本次产物的旧 apk，保证 Release 上只有这两个包
             while IFS= read -r old; do
               if [ -z "$old" ]; then continue; fi
-              if [ "$old" = "$ASSET" ]; then continue; fi
+              if [ "$old" = "$ARM64" ] || [ "$old" = "$ARM7" ]; then continue; fi
               gh release delete-asset "$TAG" "$old" --yes >/dev/null 2>&1 || true
             done < <(gh release view "$TAG" --json assets -q '.assets[].name' | grep -E '\.apk$' || true)
-            echo "Release 已存在，覆盖上传 $ASSET"
-            gh release upload "$TAG" "$ASSET" --clobber
+            echo "Release 已存在，覆盖上传 $ARM64 / $ARM7"
+            gh release upload "$TAG" "$ARM64" "$ARM7" --clobber
           else
             gh release create "$TAG" \
-              "$ASSET#剪藏库 APK（Release）" \
+              "$ARM64#剪藏库 APK · arm64（推荐）" \
+              "$ARM7#剪藏库 APK · armeabi-v7a（32 位备用）" \
               --title "剪藏库 $TAG" \
               --notes "自动构建于 ${GITHUB_SHA:0:7}。
 
-          - 安装包：$ASSET（Release，已用仓库内固定密钥签名；旧版若提示签名不同，卸载一次即可，之后可覆盖升级）
+          - 安装包按 CPU 架构拆分，不再把三种架构塞进一个包：
+            - \`$ARM64\`（约 17MB）：2018 年后的手机基本都是这个，**优先下它**
+            - \`$ARM7\`（约 14MB）：32 位老机型备用，arm64 装不上时再试
+          - 已用仓库内固定密钥签名；旧版若提示签名不同，卸载一次即可，之后可覆盖升级
           - 要求：Android 6.0 及以上
           - 装好后在任意 APP 的分享面板里选择「剪藏库」即可保存内容
           - 版本名跟随 tag；同一 tag 重跑会覆盖此附件" \

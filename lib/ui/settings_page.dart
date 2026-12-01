@@ -304,7 +304,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             context: context,
                             builder: (context) => AlertDialog(
                               title: const Text('清空全部数据', style: TextStyle(fontSize: 16)),
-                              content: const Text('收藏、标签与图片都会被删除，此操作不可恢复。建议先导出备份。'),
+                              content: const Text('收藏、标签与图片都会被删除，此操作不可恢复。已导出的备份会保留。'),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.of(context).pop(false),

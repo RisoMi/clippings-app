@@ -13,12 +13,13 @@
 
 仓库：<https://github.com/RisoMi/clippings-app.git>
 每次推送到 `main`，GitHub Actions 会先跑静态分析与单元测试，通过后再构建 **Release APK** 并上传为产物。
+安装包按 CPU 架构拆分（不再把三套架构塞进一个包）：`arm64-v8a` 约 17MB，`armeabi-v7a` 约 14MB。
 
 **拿包两步**：
 1. 打开 [Actions · Build APK](https://github.com/RisoMi/clippings-app/actions/workflows/build.yml) → 点进最新一次运行（绿色勾）
-2. 页面底部 **Artifacts** → 下载 `clippings-app-apk-<运行号>` → 解压出 `.apk` → 传到手机安装
+2. 页面底部 **Artifacts** → 下载 `clippings-app-apk-<运行号>` → 解压出 `.apk` → 传到手机安装（优先装 `arm64-v8a`，装不上再试 `armeabi-v7a`）
 
-打 tag 时附件名会跟随版本号（如 `clippings-app-1.1.0.apk`），日常推送则是 `clippings-app-<运行号>.apk`。
+打 tag 时附件名会跟随版本号（如 `clippings-app-1.5.0-arm64-v8a.apk`），日常推送则是 `clippings-app-<运行号>-arm64-v8a.apk`。
 
 也可以直接调 API（公开仓库无需登录）：
 
@@ -39,7 +40,7 @@ git tag v1.1.0 && git push origin v1.1.0
 | Job | 内容 |
 |---|---|
 | 静态分析 + 单元测试 | `flutter analyze` + `flutter test`（17 用例），不通过不进入构建 |
-| 构建 Release APK | JDK 17 + Flutter 3.47.2 + Gradle 缓存 → `flutter build apk --release`（versionCode 用流水号，保证可覆盖升级） |
+| 构建 Release APK | JDK 17 + Flutter 3.47.2 + Gradle 缓存 → `flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64`（versionCode 用流水号，保证可覆盖升级）。按架构拆包后 arm64 约 17MB、armv7 约 14MB；此前 universal 包 49MB，其中 18MB 是模拟器专用的 x86_64 引擎 |
 | 分享入口断言 | 用 `aapt2` 反解 APK 内 Manifest，逐个校验 `ACTION_SEND`、`SEND_MULTIPLE`、`text/plain`、`text/html`、`image/*`、FileProvider、`MainActivity`；缺任一项直接判失败 |
 
 > 最后这个断言是刻意加的：光编译通过不代表「分享到剪藏库」真的能出现，只有成品 Manifest 里注册齐了才算数。

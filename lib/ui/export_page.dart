@@ -152,6 +152,8 @@ class _ExportPageState extends State<ExportPage> {
       }
 
       final size = await file.length();
+      // 导出目录只是给系统分享用的中转站，留最近几份就够，别一直涨
+      await store.pruneExports();
       final shared = await Bridge.shareFile(file.path, plan.mime, title: plan.fileName);
 
       if (!mounted) return;

@@ -365,9 +365,13 @@ class ClipStore extends ChangeNotifier {
     _tags.clear();
     if (!_memoryOnly) {
       try {
-        final images = Directory('$_dir/images');
-        if (await images.exists()) {
-          for (final entity in images.listSync()) {
+        // 图片和导出中转文件一起清；只删 clips.json 的话，
+        // 用户在系统里看到的占用几乎不会变。
+        // backups 故意保留：那是用户主动做的恢复副本，清掉就再也回不来了。
+        for (final name in ['images', 'exports']) {
+          final dir = Directory('$_dir/$name');
+          if (!await dir.exists()) continue;
+          for (final entity in dir.listSync()) {
             if (entity is File) {
               try {
                 await entity.delete();
@@ -485,6 +489,46 @@ class ClipStore extends ChangeNotifier {
 
   /* ------------------------------ 备份与恢复 ------------------------------ */
 
+  /// 备份、导出目录下的旧文件清理。
+  /// 这两类文件都在应用私有目录里，用户平时看不见，但会一直累积：
+  /// 备份包带图片，一份可能几十 MB；导出文件每次分享都会留一份。
+  /// 不清理的话「应用占用」会越用越大，而用户根本不知道空间被谁吃了。
+  Future<void> _pruneFiles(Directory dir, {required int keep, String? suffix}) async {
+    if (_memoryOnly) return;
+    try {
+      if (!await dir.exists()) return;
+      final files = <File>[];
+      await for (final entity in dir.list()) {
+        if (entity is File) {
+          if (suffix == null || entity.path.toLowerCase().endsWith(suffix)) {
+            files.add(entity);
+          }
+        }
+      }
+      if (files.length <= keep) return;
+      final stamped = <(File, DateTime)>[];
+      for (final file in files) {
+        try {
+          stamped.add((file, await file.lastModified()));
+        } catch (_) {}
+      }
+      stamped.sort((a, b) => b.$2.compareTo(a.$2));
+      for (final entry in stamped.skip(keep)) {
+        try {
+          await entry.$1.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// 备份只留最近 [keep] 份（默认 3），最新的那份一定保留
+  Future<void> pruneBackups({int keep = 3}) =>
+      _pruneFiles(Directory('$_dir/backups'), keep: keep, suffix: '.zip');
+
+  /// 导出文件只留最近 [keep] 份（默认 5）
+  Future<void> pruneExports({int keep = 5}) =>
+      _pruneFiles(Directory('$_dir/exports'), keep: keep);
+
   /// 打一个备份包（收藏 + 标签 + 图片），写到 backups/ 下并返回文件
   Future<File> createBackup() async {
     final now = DateTime.now();
@@ -502,6 +546,8 @@ class ClipStore extends ChangeNotifier {
     await dir.create(recursive: true);
     final file = File('${dir.path}/${buildBackupFileName(now)}');
     await file.writeAsBytes(buildZipArchive(entries), flush: true);
+    // 备份包带图片，一份可能几十 MB；只留最近 3 份，最新的这份一定在
+    await pruneBackups();
     return file;
   }
 
