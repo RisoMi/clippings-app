@@ -11,12 +11,12 @@
 
 ## 快速获取安装包（CI 出包）
 
-仓库：<https://github.com/RisoMi/clippings-app.git>
+仓库：<https://github.com/stonemii/clippings-app.git>
 每次推送到 `main`，GitHub Actions 会先跑静态分析与单元测试，通过后再构建 **Release APK** 并上传为产物。
 安装包按 CPU 架构拆分（不再把三套架构塞进一个包）：`arm64-v8a` 约 17MB，`armeabi-v7a` 约 14MB。
 
 **拿包两步**：
-1. 打开 [Actions · Build APK](https://github.com/RisoMi/clippings-app/actions/workflows/build.yml) → 点进最新一次运行（绿色勾）
+1. 打开 [Actions · Build APK](https://github.com/stonemii/clippings-app/actions/workflows/build.yml) → 点进最新一次运行（绿色勾）
 2. 页面底部 **Artifacts** → 下载 `clippings-app-apk-<运行号>` → 解压出 `.apk` → 传到手机安装（优先装 `arm64-v8a`，装不上再试 `armeabi-v7a`）
 
 打 tag 时附件名会跟随版本号（如 `clippings-app-1.5.0-arm64-v8a.apk`），日常推送则是 `clippings-app-<运行号>-arm64-v8a.apk`。
@@ -24,7 +24,7 @@
 也可以直接调 API（公开仓库无需登录）：
 
 ```bash
-curl -sL -o apk.zip "https://api.github.com/repos/RisoMi/clippings-app/actions/artifacts/<artifact_id>/zip"
+curl -sL -o apk.zip "https://api.github.com/repos/stonemii/clippings-app/actions/artifacts/<artifact_id>/zip"
 ```
 
 **手动重跑**：Actions → 左栏 *Build APK* → 右上 `Run workflow`。
