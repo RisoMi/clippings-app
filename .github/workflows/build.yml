@@ -101,18 +101,24 @@ jobs:
         # 现在只打真机需要的两个架构，并各自成包：
         #   arm64-v8a   ≈ 17MB（2018 年后绝大多数手机）
         #   armeabi-v7a ≈ 14MB（32 位老机型）
+        #
+        # versionCode 从 10000 起：v1.5.1/v1.5.2 的 split 包带过 ABI 偏移
+        # （arm64 = base+2000、armv7 = base+1000，最高到 2xxx）。若新包从 1 开始，
+        # 已装旧版的用户会被系统判定为「降级」，装不上、还会被部分 ROM 误报成签名冲突。
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
+          BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 10000))
+          echo "versionCode=$BUILD_NUMBER"
           if [ -n "$VERSION_NAME" ]; then
             flutter build apk --release --split-per-abi \
               --target-platform android-arm,android-arm64 \
-              --build-name="$VERSION_NAME" --build-number=${GITHUB_RUN_NUMBER}
+              --build-name="$VERSION_NAME" --build-number=$BUILD_NUMBER
           else
             flutter build apk --release --split-per-abi \
               --target-platform android-arm,android-arm64 \
-              --build-number=${GITHUB_RUN_NUMBER}
+              --build-number=$BUILD_NUMBER
           fi
           ls -lh build/app/outputs/flutter-apk/*.apk
 
@@ -195,6 +201,30 @@ jobs:
             fi
           done
           echo "✅ 两个包的签名都与仓库固定密钥一致"
+
+      # 两个架构包的 versionCode 必须一致，否则用户换架构安装会被系统判成降级，
+      # 常见表现就是「安装失败 / 签名不一致」。同时兜住历史 split 包的 2xxx 段。
+      - name: 校验两包 versionCode 一致
+        run: |
+          set -euo pipefail
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
+          if [ -z "$AAPT2" ]; then
+            echo "::warning::未找到 aapt2，跳过 versionCode 校验"
+            exit 0
+          fi
+          V64=$("$AAPT2" dump badging build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -o "versionCode='[0-9]*'" | head -1)
+          V7=$("$AAPT2" dump badging build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk | grep -o "versionCode='[0-9]*'" | head -1)
+          echo "arm64: $V64 / armv7: $V7"
+          if [ -z "$V64" ] || [ "$V64" != "$V7" ]; then
+            echo "❌ 两个架构包 versionCode 不一致，换架构安装会被判成降级"
+            exit 1
+          fi
+          CODE=$(echo "$V64" | grep -o '[0-9]\+')
+          if [ "$CODE" -lt 10000 ]; then
+            echo "❌ versionCode=$CODE 低于历史 split 包的 2xxx 段，老用户无法覆盖升级"
+            exit 1
+          fi
+          echo "✅ versionCode=$CODE 两包一致，且高于历史版本"
 
       - name: 上传 APK 产物
         uses: actions/upload-artifact@v4

@@ -40,7 +40,7 @@ git tag v1.1.0 && git push origin v1.1.0
 | Job | 内容 |
 |---|---|
 | 静态分析 + 单元测试 | `flutter analyze` + `flutter test`（17 用例），不通过不进入构建 |
-| 构建 Release APK | JDK 17 + Flutter 3.47.2 + Gradle 缓存 → `flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64`（versionCode 用流水号，保证可覆盖升级）。按架构拆包后 arm64 约 17MB、armv7 约 14MB；此前 universal 包 49MB，其中 18MB 是模拟器专用的 x86_64 引擎 |
+| 构建 Release APK | JDK 17 + Flutter 3.47.2 + Gradle 缓存 → `flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64`（versionCode = 流水号 + 10000，且忽略 ABI 偏移，两个包完全一致，装备份不会误判降级）。按架构拆包后 arm64 约 17MB、armv7 约 14MB；此前 universal 包 49MB，其中 18MB 是模拟器专用的 x86_64 引擎 |
 | 分享入口断言 | 用 `aapt2` 反解 APK 内 Manifest，逐个校验 `ACTION_SEND`、`SEND_MULTIPLE`、`text/plain`、`text/html`、`image/*`、FileProvider、`MainActivity`；缺任一项直接判失败 |
 
 > 最后这个断言是刻意加的：光编译通过不代表「分享到剪藏库」真的能出现，只有成品 Manifest 里注册齐了才算数。
@@ -160,6 +160,7 @@ Flutter 模板默认给的是 `launchMode="singleTop"` + `taskAffinity=""`，这
 - **不做翻译**：X app 里看到的中文是它客户端自己翻的，分享出来的链接**不携带翻译结果**；服务端返回的 og 文案始终是原文语言。要中文只能在抓取之后再调一次翻译服务（需要外部 API key），目前未接入，见第 18 节。
 - CI 出的 APK 用**仓库内固定的 debug.keystore 签名**（`android/app/debug.keystore`，本地与 CI 同一把钥匙，证书 SHA-256 以 `0425e62a` 开头），以后各版可直接覆盖升级。历史版本用的是 CI runner 随机生成的 debug key，首次升级需要先卸载一次。
 - CI 有签名指纹断言：签名一旦不是这把固定密钥，构建直接失败，避免"装不上新版"再次发生。
+- **两个架构包的 versionCode 完全一致**（`force-version-code-ignoring-abi=true`，基数从 10000 起）：v1.5.1/v1.5.2 的 split 包曾带 ABI 偏移（arm64 = base+2000、armv7 = base+1000），换架构安装会被系统判成降级，部分 ROM 误报为「签名不一致」。现在两包版本号相同，可随意互装；CI 也加了断言，偏移一旦回来直接失败。
 - 上架应用商店需自行配置正式签名与 `applicationId`。
 
 ## 8. 与 PWA 版本的关系
