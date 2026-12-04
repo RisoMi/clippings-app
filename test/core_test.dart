@@ -573,4 +573,18 @@ void main() {
       expect(content, contains('今天'));
     });
   });
+
+  group('标题解析', () {
+    test('用户改过的标题优先，首尾空格会去掉', () {
+      expect(resolveClipTitle('  我改的标题  ', '自动标题'), '我改的标题');
+    });
+
+    test('用户清空时退回自动标题', () {
+      expect(resolveClipTitle('   ', '自动抓到的标题'), '自动抓到的标题');
+    });
+
+    test('两者都空时用兜底文案，不会存空标题', () {
+      expect(resolveClipTitle('', ''), '未命名收藏');
+    });
+  });
 }

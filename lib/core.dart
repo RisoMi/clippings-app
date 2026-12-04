@@ -511,3 +511,12 @@ Clip buildEditedClip(
     createdAt: createdAt,
   );
 }
+
+/// 入库前决定最终标题：用户输入优先；清空时退回自动抓到的标题，
+/// 再不行用兜底文案，避免存进一条列表里没有标题的空白卡片。
+String resolveClipTitle(String input, String autoTitle) {
+  final trimmed = input.trim();
+  if (trimmed.isNotEmpty) return trimmed;
+  final fallback = autoTitle.trim();
+  return fallback.isEmpty ? '未命名收藏' : fallback;
+}

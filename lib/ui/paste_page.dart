@@ -98,9 +98,19 @@ class PastePage extends StatefulWidget {
 
 class _PastePageState extends State<PastePage> {
   final TextEditingController _manual = TextEditingController();
+
+  /// 标题输入框。自动抓到的标题会填进来，用户可以随时改
+  final TextEditingController _title = TextEditingController();
+
   PasteDraft? _draft;
   bool _busy = false;
   bool _fetching = false;
+
+  /// 自动抓到的标题。用户把输入框清空时用它兜底，避免存进空标题
+  String _autoTitle = '';
+
+  /// 用户是否动过标题。动过之后，晚到的抓取结果不再覆盖用户输入
+  bool _titleEdited = false;
 
   bool get _isManual => widget.mode == PasteMode.manual;
 
@@ -108,6 +118,7 @@ class _PastePageState extends State<PastePage> {
   void initState() {
     super.initState();
     _draft = widget.initial;
+    _syncTitleFromDraft();
     // 选了「从剪贴板新增」就直接读，不再让用户多点一次按钮。
     // 放在首帧之后：这时页面已经铺好，读不到也能安静停在空状态。
     if (_draft == null && widget.mode == PasteMode.clipboard) {
@@ -121,7 +132,15 @@ class _PastePageState extends State<PastePage> {
   @override
   void dispose() {
     _manual.dispose();
+    _title.dispose();
     super.dispose();
+  }
+
+  /// 让输入框跟上当前草稿：识别出新内容时重置，用户改过就保持不动
+  void _syncTitleFromDraft() {
+    _titleEdited = false;
+    _autoTitle = _draft?.title ?? '';
+    _title.text = _autoTitle;
   }
 
   /// [silent] 为 true 表示进页面时自动读：读不到就安静停在空状态，不弹提示打扰。
@@ -150,6 +169,7 @@ class _PastePageState extends State<PastePage> {
           domain: detected.domain,
           tags: <String>[],
         );
+        _syncTitleFromDraft();
       });
       if (detected.url.isNotEmpty) await _enrichFromWeb();
     } catch (_) {
@@ -180,6 +200,7 @@ class _PastePageState extends State<PastePage> {
         domain: detected.domain,
         tags: <String>[],
       );
+      _syncTitleFromDraft();
     });
     if (detected.url.isNotEmpty) _enrichFromWeb();
   }
@@ -211,8 +232,13 @@ class _PastePageState extends State<PastePage> {
         }
       }
 
+      // 用户在抓取过程中已经自己改了标题，就别再用抓到的结果覆盖
       final title = data.title?.trim() ?? '';
-      if (title.isNotEmpty) draft.title = title;
+      if (title.isNotEmpty && !_titleEdited) {
+        draft.title = title;
+        _autoTitle = title;
+        _title.text = title;
+      }
 
       final desc = data.description?.trim() ?? '';
       if (desc.isNotEmpty && desc != title) draft.summary = desc;
@@ -236,7 +262,8 @@ class _PastePageState extends State<PastePage> {
       final clip = Clip(
         id: uid(),
         type: draft.type,
-        title: draft.title,
+        // 用户改过就用输入框里的；清空了退回自动标题，避免存成空标题
+        title: resolveClipTitle(_title.text, _autoTitle),
         summary: draft.summary,
         source: draft.source,
         url: draft.url,
@@ -321,7 +348,10 @@ class _PastePageState extends State<PastePage> {
           else if (draft != null)
             IconButton(
               icon: const Icon(Icons.restart_alt_rounded, size: 19),
-              onPressed: () => setState(() => _draft = null),
+              onPressed: () => setState(() {
+                _draft = null;
+                _syncTitleFromDraft();
+              }),
             ),
         ],
       ),
@@ -444,7 +474,7 @@ class _PastePageState extends State<PastePage> {
         ),
         const SizedBox(height: 6),
         Text(
-          '自动识别为${draft.type.label}，不用选类型、不用填表单。',
+          '自动识别为${draft.type.label}。标题可以自己改，标签按需选。',
           style: TextStyle(fontSize: 12, height: 1.7, color: c.sub),
         ),
         const SizedBox(height: 16),
@@ -476,6 +506,30 @@ class _PastePageState extends State<PastePage> {
             ),
           ),
         if (draft.type == ClipType.link && draft.url.isNotEmpty) const SizedBox(height: 12),
+        Row(
+          children: [
+            Text('标题', style: TextStyle(fontSize: 12, color: c.sub)),
+            const SizedBox(width: 8),
+            Text('自动获取，可修改', style: TextStyle(fontSize: 11, color: c.weak)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _title,
+          minLines: 1,
+          maxLines: 2,
+          textInputAction: TextInputAction.done,
+          // 一碰输入框就算用户接管，后续抓到的标题不再覆盖
+          onTap: () => _titleEdited = true,
+          onChanged: (value) {
+            _titleEdited = true;
+            final current = _draft;
+            if (current == null) return;
+            setState(() => current.title = value);
+          },
+          decoration: const InputDecoration(hintText: '给这条收藏起个标题'),
+        ),
+        const SizedBox(height: 12),
         _DraftPreview(draft: draft),
         const SizedBox(height: 16),
         Row(
@@ -583,7 +637,7 @@ class _DraftPreview extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  draft.title,
+                  draft.title.trim().isEmpty ? '未命名收藏' : draft.title,
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.42, color: c.ink),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
