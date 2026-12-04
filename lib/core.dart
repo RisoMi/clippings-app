@@ -255,6 +255,12 @@ String? defaultExportDateKey(List<ExportDateGroup> groups, {DateTime? now}) {
   return groups.first.key;
 }
 
+/// 按标签筛选：空集合表示不限；选中多个标签时命中任意一个即可。
+List<Clip> filterClipsByTags(List<Clip> clips, Set<String> tags) {
+  if (tags.isEmpty) return clips;
+  return clips.where((clip) => clip.tags.any(tags.contains)).toList();
+}
+
 String _tagSuffix(Clip clip) =>
     clip.tags.isEmpty ? '' : '\n- 标签：${clip.tags.join(' / ')}';
 

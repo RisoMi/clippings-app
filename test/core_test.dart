@@ -587,4 +587,42 @@ void main() {
       expect(resolveClipTitle('', ''), '未命名收藏');
     });
   });
+
+  group('标签筛选', () {
+    Clip item(String id, List<String> tags) => Clip(
+          id: id,
+          type: ClipType.text,
+          title: id,
+          summary: '',
+          source: '',
+          url: '',
+          domain: '',
+          tags: tags,
+          createdAt: DateTime(2026, 11, 26, 9),
+        );
+
+    final clips = [
+      item('a', ['设计']),
+      item('b', ['开发', '设计']),
+      item('c', <String>[]),
+    ];
+
+    test('不选标签时不过滤', () {
+      expect(filterClipsByTags(clips, <String>{}).length, 3);
+    });
+
+    test('命中任一选中标签即保留', () {
+      final picked = filterClipsByTags(clips, {'设计'});
+      expect(picked.map((clip) => clip.id), ['a', 'b']);
+    });
+
+    test('多标签是「任一」而不是「同时满足」', () {
+      expect(filterClipsByTags(clips, {'开发', '设计'}).length, 2);
+    });
+
+    test('没有标签的内容会被过滤掉', () {
+      final picked = filterClipsByTags(clips, {'设计'});
+      expect(picked.any((clip) => clip.id == 'c'), isFalse);
+    });
+  });
 }
