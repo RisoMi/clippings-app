@@ -312,6 +312,9 @@ class ClipStore extends ChangeNotifier {
     }
     if (changed) {
       await _persistTags();
+      // 标签是独立于收藏的集合：新建后必须通知界面重绘，
+      // 否则「标签」页要等重启重新读盘才看得到（本次修复的 bug）。
+      notifyListeners();
     }
   }
 

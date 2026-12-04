@@ -84,7 +84,7 @@ clippings_app/
 ## 3. 运行与构建
 
 ```bash
-cd F:\AISpace\WorkBuddy\clippings_app
+cd F:\AISpace\WorkBuddy\APP_Dev\APP-ClippingsApp
 flutter pub get
 flutter run                     # 连真机 / 模拟器
 flutter build apk --debug       # 产物 build/app/outputs/flutter-apk/app-debug.apk
@@ -97,6 +97,8 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test
 ```
 
 **静态分析**：`flutter analyze`（当前 0 error / 0 warning）。
+
+**应用图标**：设计源在 `design/icon/`（512 / 1024 预览），由 `tool/gen_icon.py` 几何绘制生成，4 倍超采样后缩放。改配色或造型后跑一次 `python tool/gen_icon.py`，会同时覆盖 `android/app/src/main/res/mipmap-*/ic_launcher.png`（传统图标）与 `ic_launcher_foreground.png`（Android 8+ 自适应图标前景）。
 
 ## 4. 功能对照（设计稿 8 屏）
 
