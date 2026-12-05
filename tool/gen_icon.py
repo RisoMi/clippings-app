@@ -30,10 +30,12 @@ GREEN = (47, 106, 84)
 ORANGE = (217, 130, 43)
 FONT = "C:/Windows/Fonts/simkai.ttf"
 
-TEXT_SIZE = 206
-CUT_POS = (248, 146)
-HIDE_POS = (268, 368)
-RULE = (268, 470, 432, 486)
+# 内容必须收在自适应图标的安全区内（108dp 画布的中心约 66dp 圆），
+# 否则 Android 8+ 用圆形遮罩时会把上下截掉。
+TEXT_SIZE = 156
+CUT_POS = (246, 178)
+HIDE_POS = (266, 334)
+RULE = (372, 200, 384, 300)
 
 LEGACY_SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 FOREGROUND_SIZES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
