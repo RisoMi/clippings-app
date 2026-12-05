@@ -98,11 +98,11 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test
 
 **静态分析**：`flutter analyze`（当前 0 error / 0 warning）。
 
-**应用图标**：白底 + 楷书「剪藏」竖排，绿「剪」、暖橙「藏」，两个字故意错位（模拟双色套印没对准），重叠处正片叠底变深，右侧一条橙色竖线当套准条。设计源在 `design/icon/`（512 / 1024 / 48px 预览），由 `tool/gen_icon.py` 用字体 + 几何绘制生成，4 倍超采样后 LANCZOS 缩放。
+**应用图标**：白底 + 三根并排的圆角竖条（深绿 `#2F6A54` / 中绿 `#68947D` / 暖橙 `#D9822B`），像立着的三本书，橙色一根是记忆点。设计源在 `design/icon/`（512 / 1024 / 48px 预览），由 `tool/gen_icon.py` 几何绘制，4 倍超采样后 LANCZOS 缩放。
 
-> 关键约束：所有内容必须收在自适应图标的安全区内（108dp 画布中心约 66dp 的圆，换算到 512 逻辑坐标约 y 100–412）。早先版本字号放到 206，Android 8+ 用圆形遮罩时上下会被截断——`design/icon/circle-preview.png` 就是圆形裁切模拟图，改尺寸后先看这张。
+> 关键约束：所有内容必须落在自适应图标的安全圆内（108dp 画布中心 72dp 圆，换算到 512 逻辑约半径 170）。先前用双字竖排时字号放到 206，Android 8+ 圆形遮罩把上下截断——`design/icon/circle-preview.png` 是圆形裁切模拟图，改尺寸后先看这张。
 
-改配色或字形后跑一次 `python tool/gen_icon.py`，会同时覆盖 `android/app/src/main/res/mipmap-*/ic_launcher.png`（传统图标）与 `ic_launcher_foreground.png`（Android 8+ 自适应图标前景，背景色 `#FFFFFF`）。
+改配色或造型后跑一次 `python tool/gen_icon.py`，会同时覆盖 `android/app/src/main/res/mipmap-*/ic_launcher.png`（传统图标）与 `ic_launcher_foreground.png`（Android 8+ 自适应图标前景，背景色 `#FFFFFF`）。
 
 ## 4. 功能对照（设计稿 8 屏）
 

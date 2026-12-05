@@ -1,10 +1,10 @@
-"""生成「剪藏库」应用图标。
+"""生成「剪藏库」应用图标：三根书脊。
 
-设计说明（v1.5.7 定稿：双色套印错版）：
-- 白底 + 楷书「剪藏」竖排，绿色「剪」、暖橙「藏」
-- 两个字故意错开位置，模拟双色印刷套印没对准的效果；重叠处按正片叠底变深
-- 右下一条橙色短线，像印刷的套准条 / 裁切线
-- 全部几何 + 字体绘制，4 倍超采样后 LANCZOS 缩放
+设计说明：
+- 白底，三根圆角竖条并排，像立着的三本书：深绿 / 中绿 / 暖橙
+- 最右一根用暖橙，是唯一的彩色记忆点
+- 内容必须落在自适应安全圆内（108dp 画布中心 72dp 圆，换算到 512 逻辑约半径 170）
+- 全部几何绘制，4 倍超采样后 LANCZOS 缩放
 
 输出：
 - design/icon/icon-512.png、icon-1024.png、icon-48-preview.png
@@ -15,7 +15,7 @@
 
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
@@ -27,15 +27,14 @@ W = BASE * S
 
 WHITE = (255, 255, 255)
 GREEN = (47, 106, 84)
+GREEN_MID = (104, 148, 125)
 ORANGE = (217, 130, 43)
-FONT = "C:/Windows/Fonts/simkai.ttf"
 
-# 内容必须收在自适应图标的安全区内（108dp 画布的中心约 66dp 圆），
-# 否则 Android 8+ 用圆形遮罩时会把上下截掉。
-TEXT_SIZE = 156
-CUT_POS = (246, 178)
-HIDE_POS = (266, 334)
-RULE = (372, 200, 384, 300)
+Y0, Y1 = 119, 393
+WIDTH = 58
+RADIUS = 26
+GAP = 12
+BARS = [GREEN, GREEN_MID, ORANGE]
 
 LEGACY_SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 FOREGROUND_SIZES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
@@ -47,65 +46,44 @@ def rounded_mask(size: int, radius: int) -> Image.Image:
     return mask
 
 
-def glyph_layer(text: str, color, pos) -> Image.Image:
+def bars_layer() -> Image.Image:
+    total = len(BARS) * WIDTH + (len(BARS) - 1) * GAP
+    left = (BASE - total) // 2
     layer = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    font = ImageFont.truetype(FONT, int(TEXT_SIZE * S))
-    draw = ImageDraw.Draw(layer)
-    bbox = draw.textbbox((0, 0), text, font=font)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    draw.text(
-        (pos[0] * S - tw // 2 - bbox[0], pos[1] * S - th // 2 - bbox[1]),
-        text,
-        font=font,
-        fill=color + (255,),
-    )
+    d = ImageDraw.Draw(layer)
+    for index, color in enumerate(BARS):
+        x0 = left + index * (WIDTH + GAP)
+        d.rounded_rectangle(
+            [x0 * S, Y0 * S, (x0 + WIDTH) * S, Y1 * S],
+            radius=RADIUS * S,
+            fill=color + (255,),
+        )
     return layer
 
 
-def legacy(size: int) -> Image.Image:
-    base = Image.new("RGB", (W, W), WHITE)
-    orange = Image.new("RGB", (W, W), WHITE)
-
-    cut = glyph_layer("剪", GREEN, CUT_POS)
-    hide = glyph_layer("藏", ORANGE, HIDE_POS)
-    base.paste(cut, (0, 0), cut)
-    orange.paste(hide, (0, 0), hide)
-
-    # 正片叠底：白底保持白，两色重叠处变深，模拟套印
-    merged = ImageChops.multiply(base, orange).convert("RGBA")
-
-    draw = ImageDraw.Draw(merged)
-    draw.rectangle([RULE[0] * S, RULE[1] * S, RULE[2] * S, RULE[3] * S], fill=ORANGE + (255,))
-
-    merged.putalpha(
-        ImageChops.multiply(merged.getchannel("A"), rounded_mask(W, int(BASE * 0.22 * S)))
+def legacy(size: int, bars: Image.Image) -> Image.Image:
+    canvas = Image.new("RGBA", (W, W), WHITE + (255,))
+    canvas.alpha_composite(bars)
+    canvas.putalpha(
+        ImageChops.multiply(canvas.getchannel("A"), rounded_mask(W, int(BASE * 0.22 * S)))
     )
-    return merged.resize((size, size), Image.LANCZOS)
-
-
-def foreground(size: int) -> Image.Image:
-    """自适应图标前景：透明底，只留两个字与套准条。"""
-    layer = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    cut = glyph_layer("剪", GREEN, CUT_POS)
-    hide = glyph_layer("藏", ORANGE, HIDE_POS)
-    layer.alpha_composite(hide)
-    layer.alpha_composite(cut)
-    draw = ImageDraw.Draw(layer)
-    draw.rectangle([RULE[0] * S, RULE[1] * S, RULE[2] * S, RULE[3] * S], fill=ORANGE + (255,))
-    return layer.resize((size, size), Image.LANCZOS)
+    return canvas.resize((size, size), Image.LANCZOS)
 
 
 def main() -> None:
+    bars = bars_layer()
     OUT.mkdir(parents=True, exist_ok=True)
 
     for name, size in LEGACY_SIZES.items():
         folder = RES / f"mipmap-{name}"
         folder.mkdir(parents=True, exist_ok=True)
-        legacy(size).save(folder / "ic_launcher.png", optimize=True)
+        legacy(size, bars).save(folder / "ic_launcher.png", optimize=True)
     for name, size in FOREGROUND_SIZES.items():
         folder = RES / f"mipmap-{name}"
         folder.mkdir(parents=True, exist_ok=True)
-        foreground(size).save(folder / "ic_launcher_foreground.png", optimize=True)
+        bars.resize((size, size), Image.LANCZOS).save(
+            folder / "ic_launcher_foreground.png", optimize=True
+        )
 
     (RES / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
     (RES / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(
@@ -124,9 +102,9 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    legacy(1024).save(OUT / "icon-1024.png", optimize=True)
-    legacy(512).save(OUT / "icon-512.png", optimize=True)
-    legacy(48).resize((288, 288), Image.NEAREST).save(OUT / "icon-48-preview.png", optimize=True)
+    legacy(1024, bars).save(OUT / "icon-1024.png", optimize=True)
+    legacy(512, bars).save(OUT / "icon-512.png", optimize=True)
+    legacy(48, bars).resize((288, 288), Image.NEAREST).save(OUT / "icon-48-preview.png", optimize=True)
     print("icon generated:", OUT / "icon-512.png")
 
 
